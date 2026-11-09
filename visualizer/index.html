@@ -742,8 +742,9 @@ function createCubeView() {
 // ESP32 (38-pin, USB-C): pins in columns j and b, rows 12–30, USB at the far end.
 // GY-521: header in column b, rows 1–8 (INT row 8 … VCC row 1).
 // Jumpers in column a: GND row 25 → GND, G26 row 21 → SCL, G25 row 20 → SDA, 3V3 row 12 → VCC.
-// The GY-521's printed +X points toward its header pins (right) and +Y toward the ESP32 (far), which
-// is exactly the sensor frame used everywhere in this page, so no extra rotation is needed.
+// The GY-521's printed +X points along the board toward the ESP32 and +Y away from its header pins.
+// The board is built in its own (photo) layout and then turned 90° clockwise so those printed axes
+// line up with the page's sensor frame (X right, Y away, Z up).
 // ===========================================================================
 function createBreadboardView() {
   const { scene, composer } = createStudio({ bloomThreshold: 6, bloomStrength: 0.8 });
@@ -777,6 +778,12 @@ function createBreadboardView() {
   model.scale.setScalar(MM);
   model.position.y = -18 * MM;
   root.add(model);
+  // The physical build, turned 90° clockwise (seen from above) so the board lines up with the
+  // sensor frame: USB end toward sensor +X, the MPU's header toward sensor -Y.
+  const BOARD_YAW = -Math.PI / 2;
+  const board = new THREE.Group();
+  board.rotation.y = BOARD_YAW;
+  model.add(board);
   scene.add(root);
 
   // ---------------- Breadboard ----------------
@@ -798,8 +805,8 @@ function createBreadboardView() {
   }
   for (let r = 1; r <= 30; r++) for (const x of [-15.5, 15.5]) bb.text(String(r), x, rowZ(r), 1.05, '#6b6860', { weight: 600 });
   for (const [c, x] of Object.entries(COL)) for (const z of [rowZ(30) - 2.6, rowZ(1) + 2.6]) bb.text(c, x, z, 1.4, '#6b6860', { weight: 600 });
-  model.add(at(rbox(BB.w, BB.h, BB.l, 1.2, mat.plastic), 0, BB.h / 2, 0));
-  model.add(decal(BB.w, BB.l, bb, BB.h + 0.02, { roughness: 0.55 }));
+  board.add(at(rbox(BB.w, BB.h, BB.l, 1.2, mat.plastic), 0, BB.h / 2, 0));
+  board.add(decal(BB.w, BB.l, bb, BB.h + 0.02, { roughness: 0.55 }));
 
   // Header pin sticking up through a board, with its solder blob
   const pinGeo = new THREE.BoxGeometry(0.64, 2.3, 0.64);
@@ -812,7 +819,7 @@ function createBreadboardView() {
   // ---------------- ESP32 DevKit (38-pin, USB-C) ----------------
   const ESP = { w: 28.5, t: 1.6, l: 52 };
   const esp = at(new THREE.Group(), (COL.j + COL.b) / 2, BB.h + 2.5, rowZ(21));
-  model.add(esp);
+  board.add(esp);
   const espPinZ = r => rowZ(r) - rowZ(21);
   const espPinX = (COL.b - COL.j) / 2;                       // ±12.7
   const LEFT = ['CLK', 'SD0', 'SD1', 'G15', 'G2', 'G0', 'G4', 'G16', 'G17', 'G5', 'G18', 'G19', 'GND', 'G21', 'RXD', 'TXD', 'G22', 'G23', 'GND'];
@@ -872,7 +879,7 @@ function createBreadboardView() {
   const MPU = { w: 15.6, t: 1.6, l: 21 };
   const mpuCx = COL.b + 1.3 - MPU.w / 2;                      // header 1.3 mm in from the board edge
   const mpu = at(new THREE.Group(), mpuCx, BB.h + 2.5, (rowZ(1) + rowZ(8)) / 2);
-  model.add(mpu);
+  board.add(mpu);
   const mpuPinX = COL.b - mpuCx;
   const mpuPinZ = r => rowZ(r) - (rowZ(1) + rowZ(8)) / 2;
   const MPU_PINS = { 8: 'INT', 7: 'AD0', 6: 'XCL', 5: 'XDA', 4: 'SDA', 3: 'SCL', 2: 'GND', 1: 'VCC' };
@@ -889,11 +896,11 @@ function createBreadboardView() {
   for (const z of [-8.0, 8.0]) mp.circle(-5.3, z, 2.15, '#d4ae55').circle(-5.3, z, 1.5, '#e9e6de');
   mp.text('ITG/MPU', -4.8, 0, 1.45, '#f4f6fb', { angle: -Math.PI / 2 });
   mp.text('HW-123', 1.2, -9.5, 0.95, '#f4f6fb');
-  // Printed axis icon: +Y toward INT (the ESP32 end), +X toward the header pins
+  // Printed axis icon (board-local): +X toward INT (the ESP32 end), +Y away from the header pins
   const ox = -1.2, oz = -4.4;
   mp.path([[ox, oz], [ox, oz - 3]], 0.25, '#f4f6fb').path([[ox - 0.55, oz - 2.4], [ox, oz - 3.2], [ox + 0.55, oz - 2.4]], 0, null, true, '#f4f6fb');
-  mp.path([[ox, oz], [ox + 2.6, oz]], 0.25, '#f4f6fb').path([[ox + 2.0, oz - 0.55], [ox + 2.8, oz], [ox + 2.0, oz + 0.55]], 0, null, true, '#f4f6fb');
-  mp.text('+Y', ox - 0.4, oz - 3.0, 0.9, '#f4f6fb', { align: 'right' }).text('+X', ox + 2.7, oz + 1.0, 0.9, '#f4f6fb');
+  mp.path([[ox, oz], [ox - 2.6, oz]], 0.25, '#f4f6fb').path([[ox - 2.0, oz - 0.55], [ox - 2.8, oz], [ox - 2.0, oz + 0.55]], 0, null, true, '#f4f6fb');
+  mp.text('+X', ox + 0.4, oz - 3.0, 0.9, '#f4f6fb', { align: 'left' }).text('+Y', ox - 2.7, oz + 1.0, 0.9, '#f4f6fb');
   mpu.add(at(rbox(MPU.w, MPU.t, MPU.l, 0.4, mat.pcbBlue), 0, MPU.t / 2, 0));
   mpu.add(decal(MPU.w, MPU.l, mp, MPU.t + 0.01, { roughness: 0.45 }));
   mpu.add(at(box(2.5, 2.5, 20.3, mat.headerBlack), mpuPinX, -1.25, 0));
@@ -907,7 +914,8 @@ function createBreadboardView() {
 
   // Sensor axes drawn at the MPU6050 chip (A key)
   const axes = sensorAxes(24, 6.5, 0.6);
-  axes.position.set(mpuCx - 0.3, BB.h + 2.5 + MPU.t + 1.0, mpu.position.z + 0.6);
+  // Axes live outside the turned board (they are the sensor frame), placed over the chip
+  axes.position.set(mpuCx - 0.3, BB.h + 2.5 + MPU.t + 1.0, mpu.position.z + 0.6).applyAxisAngle(UP, BOARD_YAW);
   model.add(axes);
 
   // ---------------- Dupont jumpers ----------------
@@ -923,14 +931,14 @@ function createBreadboardView() {
   ];
   for (const w of wires) {
     const zA = rowZ(w.from), zB = rowZ(w.to), zM = (zA + zB) / 2 + w.dz;
-    for (const z of [zA, zB]) model.add(at(mesh(housingGeo, mat.housing), x0, BB.h + HOUSING_H / 2, z));
+    for (const z of [zA, zB]) board.add(at(mesh(housingGeo, mat.housing), x0, BB.h + HOUSING_H / 2, z));
     const pts = [
       [x0, yTop - 1, zA], [x0 + 0.6, yTop + 7, zA + (zM - zA) * 0.05],
       [x0 + w.bulge * 0.7, w.peak - 3, zA + (zM - zA) * 0.55], [x0 + w.bulge, w.peak, zM],
       [x0 + w.bulge * 0.7, w.peak - 3, zB + (zM - zB) * 0.55], [x0 + 0.6, yTop + 7, zB + (zM - zB) * 0.05], [x0, yTop - 1, zB],
     ].map(p => new THREE.Vector3(...p));
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
-    model.add(mesh(new THREE.TubeGeometry(curve, 140, 0.8, 12, false),
+    board.add(mesh(new THREE.TubeGeometry(curve, 140, 0.8, 12, false),
       new THREE.MeshPhysicalMaterial({ color: w.color, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 })));
   }
 
@@ -938,7 +946,7 @@ function createBreadboardView() {
   return {
     object: root,
     span: 820,
-    homeDir: new THREE.Vector3(0.35, 0.95, 1),   // from behind the MPU end, USB pointing away, like the top photo
+    homeDir: new THREE.Vector3(0.35, 0.95, 1),   // sensor Y away from you; the board lies left-right with USB to the right
     toneMapping: THREE.ACESFilmicToneMapping,
     exposure: 1.0,
     help: 'Drag to orbit · double-click to reset view · <kbd>Z</kbd> zero · <kbd>A</kbd> sensor axes',

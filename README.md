@@ -69,7 +69,7 @@ A start menu lets you pick a view (`1`/`2`/`3`); **Views** or `V` brings it back
 
 - **Drone**: a quadcopter whose nose points away from you, like the board in your hand. Orange props and cyan lights mark the front, grey props and red lights the back. The props spin up while data is arriving and wind down when it stops. `A` toggles the sensor axes.
 - **Cube**: a plain cube with the sensor's X (red), Y (green) and Z (blue) axes drawn as solid arrows, the fixed world frame (X₀ Y₀ Z₀) as dashed lines, and the live rotation matrix R = Rz(yaw)·Ry(pitch)·Rx(roll). Each column of R is one of the cube's axes in world coordinates. Roll, pitch and yaw are right-handed rotations about X, Y and Z.
-- **Breadboard**: the workshop build itself: the ESP32 DevKit and GY-521 on a half-size breadboard with the four jumpers, the sensor axes drawn on the MPU6050 (`A` toggles them), and power LEDs that light while data is streaming. Hold your board with the USB end pointing away from you and it matches the screen.
+- **Breadboard**: the workshop build itself: the ESP32 DevKit and GY-521 on a half-size breadboard with the four jumpers, the sensor axes drawn on the MPU6050 (`A` toggles them), and power LEDs that light while data is streaming. Hold your board with the USB end pointing to your right and the jumpers toward you, and it matches the screen.
 
 **Zero** (or `Z`) takes the current pose as level and resets yaw drift. **Demo** animates the model without hardware. Drag to orbit the camera; double-click (or `R`) resets the view.
 
