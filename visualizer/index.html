@@ -252,33 +252,33 @@ controls.addEventListener('start', () => { userMovedCamera = true; });
 // ===========================================================================
 // Orientation mapping (shared by every view)
 //
-// The sensor frame is X right, Y forward, Z up (right-handed), matching the GY-521 on the
-// workshop breadboard: +X points toward its header pins, +Y along the board toward the ESP32.
-// In Three.js (Y up) that is:
-//   sensor +X = three +X
-//   sensor +Y = three -Z (nose / USB end, away from the viewer)
+// The sensor frame is X forward, Y left, Z up (right-handed). It follows the axes printed on the
+// GY-521: +X points away from its header pins, +Y along the board toward its VCC end. In Three.js (Y up):
+//   sensor +X = three -Z (drone nose, away from the viewer)
+//   sensor +Y = three -X
 //   sensor +Z = three +Y
 // Roll/pitch/yaw are right-handed rotations about sensor X/Y/Z, applied yaw → pitch → roll.
-// In Three.js terms that is Euler order 'YZX' with (x = roll, y = yaw, z = -pitch).
+// In Three.js terms that is Euler order 'YXZ' with (x = -pitch, y = yaw, z = -roll),
+// which is also what the original Processing sketch did in its Y-down frame.
 // ===========================================================================
 const DEG = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
-const euler = new THREE.Euler(0, 0, 0, 'YZX');
+const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const targetQ = new THREE.Quaternion();
 
 const SENSOR_AXES = {               // sensor axis → direction in Three.js coordinates
-  X: new THREE.Vector3(1, 0, 0),
-  Y: new THREE.Vector3(0, 0, -1),
+  X: new THREE.Vector3(0, 0, -1),
+  Y: new THREE.Vector3(-1, 0, 0),
   Z: new THREE.Vector3(0, 1, 0),
 };
 
 function setTarget(roll, pitch, yaw) {
-  euler.set(roll * DEG, yaw * DEG, -pitch * DEG, 'YZX');
+  euler.set(-pitch * DEG, yaw * DEG, -roll * DEG, 'YXZ');
   targetQ.setFromEuler(euler);
 }
 
 // Rotation matrix in the sensor frame: R_s = T · R_three · Tᵀ, with T the signed axis permutation above.
-const PERM = [0, 2, 1], SIGN = [1, -1, 1];
+const PERM = [2, 0, 1], SIGN = [-1, -1, 1];
 const _m4 = new THREE.Matrix4();
 function sensorMatrix(q) {
   const e = _m4.makeRotationFromQuaternion(q).elements;   // column-major
@@ -695,7 +695,7 @@ function createCubeView() {
   const S = 200;
 
   // BoxGeometry face order is three's +x, -x, +y, -y, +z, -z; name each face by the sensor axis it faces
-  const faces = [['+X', 'X'], ['−X', 'X'], ['+Z', 'Z'], ['−Z', 'Z'], ['−Y', 'Y'], ['+Y', 'Y']];
+  const faces = [['−Y', 'Y'], ['+Y', 'Y'], ['+Z', 'Z'], ['−Z', 'Z'], ['−X', 'X'], ['+X', 'X']];
   const faceMats = faces.map(([text, ax]) => {
     const positive = text[0] === '+';
     const map = canvasTexture(256, 256, (g, w, h) => {
@@ -723,7 +723,7 @@ function createCubeView() {
   return {
     object: body,
     span: 1050,
-    homeDir: new THREE.Vector3(1, 0.85, -1),    // textbook view: X toward you (lower left), Y right, Z up
+    homeDir: new THREE.Vector3(-1, 0.85, -1),   // textbook view: X toward you (lower left), Y right, Z up
     toneMapping: THREE.NoToneMapping,
     exposure: 1,
     help: 'Drag to orbit · double-click to reset view · <kbd>Z</kbd> zero<br>Solid arrows: sensor axes · dashed: world frame',
@@ -742,9 +742,9 @@ function createCubeView() {
 // ESP32 (38-pin, USB-C): pins in columns j and b, rows 12–30, USB at the far end.
 // GY-521: header in column b, rows 1–8 (INT row 8 … VCC row 1).
 // Jumpers in column a: GND row 25 → GND, G26 row 21 → SCL, G25 row 20 → SDA, 3V3 row 12 → VCC.
-// The GY-521's printed +X points along the board toward the ESP32 and +Y away from its header pins.
-// The board is built in its own (photo) layout and then turned 90° clockwise so those printed axes
-// line up with the page's sensor frame (X right, Y away, Z up).
+// The GY-521's printed +X points away from its header pins and +Y along the board toward its VCC end
+// (away from the ESP32). The board is built in its photo layout and then turned 90° clockwise, which
+// puts those printed axes on the page's sensor frame (X away from the viewer, Y left, Z up).
 // ===========================================================================
 function createBreadboardView() {
   const { scene, composer } = createStudio({ bloomThreshold: 6, bloomStrength: 0.8 });
@@ -779,7 +779,7 @@ function createBreadboardView() {
   model.position.y = -18 * MM;
   root.add(model);
   // The physical build, turned 90° clockwise (seen from above) so the board lines up with the
-  // sensor frame: USB end toward sensor +X, the MPU's header toward sensor -Y.
+  // sensor frame: header pins toward the viewer (sensor -X), USB end to the right (sensor -Y).
   const BOARD_YAW = -Math.PI / 2;
   const board = new THREE.Group();
   board.rotation.y = BOARD_YAW;
@@ -896,11 +896,12 @@ function createBreadboardView() {
   for (const z of [-8.0, 8.0]) mp.circle(-5.3, z, 2.15, '#d4ae55').circle(-5.3, z, 1.5, '#e9e6de');
   mp.text('ITG/MPU', -4.8, 0, 1.45, '#f4f6fb', { angle: -Math.PI / 2 });
   mp.text('HW-123', 1.2, -9.5, 0.95, '#f4f6fb');
-  // Printed axis icon (board-local): +X toward INT (the ESP32 end), +Y away from the header pins
-  const ox = -1.2, oz = -4.4;
-  mp.path([[ox, oz], [ox, oz - 3]], 0.25, '#f4f6fb').path([[ox - 0.55, oz - 2.4], [ox, oz - 3.2], [ox + 0.55, oz - 2.4]], 0, null, true, '#f4f6fb');
+  // Printed axis icon as on the real board (board-local): X away from the header pins,
+  // Y along the board toward the VCC end (away from the ESP32)
+  const ox = -0.6, oz = -7.4;
   mp.path([[ox, oz], [ox - 2.6, oz]], 0.25, '#f4f6fb').path([[ox - 2.0, oz - 0.55], [ox - 2.8, oz], [ox - 2.0, oz + 0.55]], 0, null, true, '#f4f6fb');
-  mp.text('+X', ox + 0.4, oz - 3.0, 0.9, '#f4f6fb', { align: 'left' }).text('+Y', ox - 2.7, oz + 1.0, 0.9, '#f4f6fb');
+  mp.path([[ox, oz], [ox, oz + 2.6]], 0.25, '#f4f6fb').path([[ox - 0.55, oz + 2.0], [ox, oz + 2.8], [ox + 0.55, oz + 2.0]], 0, null, true, '#f4f6fb');
+  mp.text('X', ox - 3.4, oz, 0.9, '#f4f6fb').text('Y', ox, oz + 3.5, 0.9, '#f4f6fb');
   mpu.add(at(rbox(MPU.w, MPU.t, MPU.l, 0.4, mat.pcbBlue), 0, MPU.t / 2, 0));
   mpu.add(decal(MPU.w, MPU.l, mp, MPU.t + 0.01, { roughness: 0.45 }));
   mpu.add(at(box(2.5, 2.5, 20.3, mat.headerBlack), mpuPinX, -1.25, 0));
