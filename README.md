@@ -48,6 +48,7 @@ Start with the mission in `00_starter/API.md`. Make your own attempt using only 
 | [`04_gyro_integration`](04_gyro_integration/API.md) | Integrate rates and observe drift | `micros()` and elapsed-time integration |
 | [`05_complementary_filter`](05_complementary_filter/API.md) | Stabilize roll/pitch with gravity | Reference parameters and sensor fusion |
 | [`06_final_serial`](06_final_serial/API.md) | Stream data to the visualizer | The serial wire protocol |
+| [`07_quaternion`](07_quaternion/API.md) | Quaternion fusion at the sensor's limit | 1 kHz FIFO, quaternions, Mahony filter, bias tracking |
 | `final` | Polished reference implementation |
 
 Yaw has no absolute correction: the MPU6050 has no magnetometer, so yaw is integrated from gyro Z and will drift over time. Accelerometer roll/pitch can also be disturbed by strong linear acceleration.
@@ -56,7 +57,7 @@ Yaw has no absolute correction: the MPU6050 has no magnetometer, so yaw is integ
 
 `visualizer/index.html` is a single page using Three.js (from a CDN) and the Web Serial API. It needs **desktop Chrome or Edge** and an internet connection the first time it loads.
 
-1. Upload `06_final_serial` or `final`.
+1. Upload `06_final_serial`, `07_quaternion` or `final`.
 2. Close Arduino Serial Monitor; only one application can own the serial port.
 3. Serve the page locally from the repo root:
    ```bash
