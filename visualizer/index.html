@@ -1,0 +1,1226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IMU Visualizer</title>
+<style>
+  :root {
+    --bg: #15161a;
+    --panel: rgba(18, 19, 22, 0.66);
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #f2f2f2;
+    --muted: #8a8d94;
+    --accent: #ff6a2b;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --err: #f87171;
+    --x: #ef4444;
+    --y: #22c55e;
+    --z: #3b82f6;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #scene:active { cursor: grabbing; }
+
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+
+  #hud { top: 16px; left: 16px; padding: 14px 18px; min-width: 230px; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }
+  .row + .row { margin-top: 4px; }
+  .label { color: var(--muted); font-size: 13px; letter-spacing: .02em; }
+  .label b { color: var(--text); font-weight: 600; }
+  body.cube .label .ax-x { color: var(--x); font-weight: 600; }
+  body.cube .label .ax-y { color: var(--y); font-weight: 600; }
+  body.cube .label .ax-z { color: var(--z); font-weight: 600; }
+  .value { font: 600 28px/1.15 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums; min-width: 6.5ch; text-align: right; }
+
+  #matrix { top: 152px; left: 16px; padding: 12px 16px 12px; width: 246px; }
+  #matrix h2 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+  #matrix .sub { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  #matrix table { border-collapse: collapse; width: 100%;
+    font: 500 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  #matrix th { font-weight: 700; font-size: 12px; padding-bottom: 2px; }
+  #matrix th.rowh { color: var(--muted); font-weight: 500; text-align: left; width: 2.2em; }
+  #matrix td { text-align: right; padding: 0 2px; }
+  #matrix .cx { color: var(--x); } #matrix .cy { color: var(--y); } #matrix .cz { color: var(--z); }
+  #matrix .foot { color: var(--muted); font-size: 11.5px; margin-top: 8px; line-height: 1.35; }
+
+  #bar { top: 16px; right: 16px; padding: 8px; display: flex; gap: 8px; align-items: center; }
+  button { font: inherit; font-weight: 500; color: var(--text); background: rgba(255,255,255,.06);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,.12); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); color: #1d0c03; border-color: transparent; }
+  button.primary:hover { filter: brightness(1.08); }
+
+  #status { bottom: 16px; left: 16px; padding: 8px 14px; display: flex; gap: 10px; align-items: center;
+    color: var(--muted); font-size: 13px; max-width: calc(100vw - 32px); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.warn { background: var(--warn); } .dot.err { background: var(--err); }
+  #msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #rate { font-variant-numeric: tabular-nums; }
+
+  #help { position: fixed; bottom: 22px; right: 20px; color: var(--muted); font-size: 12px; opacity: .75;
+    pointer-events: none; text-align: right; }
+  kbd { font: 11px ui-monospace, Menlo, monospace; padding: 1px 5px; border: 1px solid var(--border);
+    border-radius: 4px; background: rgba(255,255,255,.05); }
+
+  #unsupported { display: none; bottom: 64px; left: 50%; transform: translateX(-50%); padding: 12px 18px;
+    max-width: 440px; text-align: center; font-size: 13px; }
+
+  /* ---------- Start menu ---------- */
+  #menu { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    padding: 16px; background: rgba(10, 10, 12, 0.55); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    transition: opacity .25s ease; }
+  #menu.hidden { opacity: 0; pointer-events: none; }
+  .menu-inner { width: min(940px, 100%); text-align: center; }
+  .menu-inner h1 { margin: 0; font-size: 28px; font-weight: 650; letter-spacing: -.01em; }
+  .menu-inner p { margin: 6px 0 24px; color: var(--muted); }
+  .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .choice { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 18px 18px;
+    border-radius: 16px; background: rgba(255,255,255,.04); border: 1px solid var(--border); text-align: center;
+    transition: transform .15s ease, border-color .15s ease, background .15s ease; position: relative; }
+  .choice:hover, .choice:focus-visible { transform: translateY(-2px); border-color: rgba(255,255,255,.22);
+    background: rgba(255,255,255,.07); outline: none; }
+  .choice.current { border-color: var(--accent); }
+  .choice svg { width: 120px; height: 96px; margin-bottom: 6px; }
+  .choice strong { font-size: 17px; }
+  .choice span { color: var(--muted); font-size: 13px; font-weight: 400; max-width: 26ch; }
+  .choice kbd { position: absolute; top: 12px; right: 12px; }
+
+  @media (max-width: 760px) { #help { display: none; } .choices { grid-template-columns: 1fr; } .choice { padding: 14px; } .choice svg { height: 64px; } }
+  @media (max-width: 560px) {
+    #hud { min-width: 0; padding: 10px 14px; }
+    .value { font-size: 22px; }
+    #bar { top: auto; bottom: 64px; right: 16px; }
+    #matrix { top: 124px; width: 220px; }
+    .choices { grid-template-columns: 1fr; }
+    .choice svg { width: 96px; height: 72px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud" class="panel">
+  <div class="row"><span class="label"><b>Roll</b> · <span class="ax-x">X</span></span><span class="value" id="roll">0.00°</span></div>
+  <div class="row"><span class="label"><b>Pitch</b> · <span class="ax-y">Y</span></span><span class="value" id="pitch">0.00°</span></div>
+  <div class="row"><span class="label"><b>Yaw</b> · <span class="ax-z">Z</span></span><span class="value" id="yaw">0.00°</span></div>
+</div>
+
+<div id="matrix" class="panel" hidden>
+  <h2>Rotation matrix</h2>
+  <div class="sub">R = R<sub>z</sub>(yaw) · R<sub>y</sub>(pitch) · R<sub>x</sub>(roll)</div>
+  <table>
+    <thead><tr><th></th><th class="cx">X</th><th class="cy">Y</th><th class="cz">Z</th></tr></thead>
+    <tbody>
+      <tr><th class="rowh">X₀</th><td class="cx" id="m00"></td><td class="cy" id="m01"></td><td class="cz" id="m02"></td></tr>
+      <tr><th class="rowh">Y₀</th><td class="cx" id="m10"></td><td class="cy" id="m11"></td><td class="cz" id="m12"></td></tr>
+      <tr><th class="rowh">Z₀</th><td class="cx" id="m20"></td><td class="cy" id="m21"></td><td class="cz" id="m22"></td></tr>
+    </tbody>
+  </table>
+  <div class="foot">Each column is one of the cube's axes, written in world coordinates (X₀ Y₀ Z₀, the dashed lines).</div>
+</div>
+
+<div id="bar" class="panel">
+  <button id="views" title="Choose a visualisation (V)">Views</button>
+  <button id="zero" title="Use the current orientation as level (also resets yaw drift)">Zero</button>
+  <button id="demo" title="Animate without hardware">Demo</button>
+  <button id="connect" class="primary">Connect</button>
+</div>
+
+<div id="status" class="panel">
+  <span class="dot" id="dot"></span>
+  <span id="msg">Not connected. Plug in the ESP32 and press Connect.</span>
+  <span id="rate"></span>
+</div>
+
+<div id="help"></div>
+
+<div id="unsupported" class="panel">
+  <strong>Web Serial isn't available here.</strong>
+  Use desktop Chrome or Edge, from <code>localhost</code> or a <code>file://</code> path. Demo mode still works.
+</div>
+
+<div id="menu" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+  <div class="menu-inner">
+    <h1 id="menu-title">IMU Visualizer</h1>
+    <p>Choose a view. You can switch any time with <kbd>V</kbd>.</p>
+    <div class="choices">
+      <button class="choice" data-view="drone">
+        <kbd>1</kbd>
+        <svg viewBox="0 0 120 96" fill="none" aria-hidden="true">
+          <g stroke="#8a8d94" stroke-width="5" stroke-linecap="round"><path d="M30 24 L90 72 M90 24 L30 72"/></g>
+          <rect x="46" y="36" width="28" height="24" rx="7" fill="#2a2d34" stroke="#ff6a2b" stroke-width="2.5"/>
+          <g stroke-width="2.5">
+            <ellipse cx="30" cy="24" rx="22" ry="7" stroke="#ff6a2b" opacity=".85"/>
+            <ellipse cx="90" cy="24" rx="22" ry="7" stroke="#ff6a2b" opacity=".85"/>
+            <ellipse cx="30" cy="72" rx="22" ry="7" stroke="#8a8d94" opacity=".85"/>
+            <ellipse cx="90" cy="72" rx="22" ry="7" stroke="#8a8d94" opacity=".85"/>
+          </g>
+          <circle cx="30" cy="24" r="4" fill="#3fd8ff"/><circle cx="90" cy="24" r="4" fill="#3fd8ff"/>
+          <circle cx="30" cy="72" r="4" fill="#ff2340"/><circle cx="90" cy="72" r="4" fill="#ff2340"/>
+        </svg>
+        <strong>Drone</strong>
+        <span>Quadcopter with spinning props, lights and a ground shadow.</span>
+      </button>
+      <button class="choice" data-view="cube">
+        <kbd>2</kbd>
+        <svg viewBox="0 0 120 96" fill="none" aria-hidden="true">
+          <path d="M60 22 L88 36 L88 66 L60 80 L32 66 L32 36 Z" fill="#2a2d34" stroke="#cfd2d8" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M32 36 L60 50 L88 36 M60 50 L60 80" stroke="#cfd2d8" stroke-width="2" stroke-linejoin="round" opacity=".6"/>
+          <g stroke-width="3.5" stroke-linecap="round">
+            <path d="M60 50 L60 6" stroke="#3b82f6"/><path d="M60 50 L18 72" stroke="#ef4444"/><path d="M60 50 L102 72" stroke="#22c55e"/>
+          </g>
+          <g font-family="system-ui, sans-serif" font-weight="700" font-size="12">
+            <text x="66" y="12" fill="#3b82f6">Z</text><text x="8" y="84" fill="#ef4444">X</text><text x="104" y="84" fill="#22c55e">Y</text>
+          </g>
+        </svg>
+        <strong>Cube</strong>
+        <span>Plain cube with labelled X/Y/Z axes and the live rotation matrix.</span>
+      </button>
+      <button class="choice" data-view="breadboard">
+        <kbd>3</kbd>
+        <svg viewBox="0 0 120 96" fill="none" aria-hidden="true">
+          <rect x="22" y="6" width="76" height="84" rx="4" fill="#f1efe8"/>
+          <path d="M28 10 V86 M92 10 V86" stroke="#2f8fd8" stroke-width="1.5"/><path d="M33 10 V86 M87 10 V86" stroke="#e24b5e" stroke-width="1.5"/>
+          <g fill="#b9b6ae"><circle cx="40" cy="80" r="1.4"/><circle cx="46" cy="80" r="1.4"/><circle cx="52" cy="80" r="1.4"/><circle cx="40" cy="74" r="1.4"/><circle cx="46" cy="74" r="1.4"/><circle cx="52" cy="74" r="1.4"/></g>
+          <rect x="38" y="8" width="44" height="50" rx="3" fill="#141518"/>
+          <rect x="52" y="6" width="16" height="7" rx="1.5" fill="#c9cdd3"/>
+          <rect x="49" y="30" width="22" height="24" rx="1.5" fill="#c4c8ce"/>
+          <rect x="56" y="64" width="22" height="20" rx="2" fill="#1f4fae"/>
+          <g stroke-width="2.4" stroke-linecap="round" fill="none">
+            <path d="M83 26 C112 30 112 70 83 76" stroke="#e7e7e3"/><path d="M83 34 C106 38 106 66 83 72" stroke="#f2c21b"/>
+            <path d="M83 37 C102 41 102 64 83 69" stroke="#17a05a"/><path d="M83 54 C120 60 118 98 83 81" stroke="#ff7846"/>
+          </g>
+        </svg>
+        <strong>Breadboard</strong>
+        <span>Your ESP32 + MPU6050 breadboard build, wired up.</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// ===========================================================================
+// Config
+// ===========================================================================
+const BAUD = 115200;          // must match Serial.begin() in the firmware
+const SMOOTHING = 0.35;       // 0 = frozen, 1 = no smoothing (data arrives at ~40 Hz, render at 60+)
+
+// ===========================================================================
+// Shared renderer, camera and controls (every view renders through these)
+// ===========================================================================
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const camera = new THREE.PerspectiveCamera(40, 1, 10, 10000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.minDistance = 380;
+controls.maxDistance = 2600;
+controls.maxPolarAngle = Math.PI * 0.53;
+let userMovedCamera = false;
+controls.addEventListener('start', () => { userMovedCamera = true; });
+
+// ===========================================================================
+// Orientation mapping (shared by every view)
+//
+// The sensor frame is X forward, Y left, Z up (right-handed). In Three.js (Y up) that is:
+//   sensor +X = three -Z (nose, away from the viewer)
+//   sensor +Y = three -X
+//   sensor +Z = three +Y
+// Roll/pitch/yaw are right-handed rotations about sensor X/Y/Z, applied yaw → pitch → roll.
+// In Three.js terms that is Euler order 'YXZ' with (x = -pitch, y = yaw, z = -roll),
+// which is exactly what the original Processing sketch did in its Y-down frame.
+// ===========================================================================
+const DEG = Math.PI / 180;
+const UP = new THREE.Vector3(0, 1, 0);
+const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const targetQ = new THREE.Quaternion();
+
+const SENSOR_AXES = {               // sensor axis → direction in Three.js coordinates
+  X: new THREE.Vector3(0, 0, -1),
+  Y: new THREE.Vector3(-1, 0, 0),
+  Z: new THREE.Vector3(0, 1, 0),
+};
+
+function setTarget(roll, pitch, yaw) {
+  euler.set(-pitch * DEG, yaw * DEG, -roll * DEG, 'YXZ');
+  targetQ.setFromEuler(euler);
+}
+
+// Rotation matrix in the sensor frame: R_s = T · R_three · Tᵀ, with T the signed axis permutation above.
+const PERM = [2, 0, 1], SIGN = [-1, -1, 1];
+const _m4 = new THREE.Matrix4();
+function sensorMatrix(q) {
+  const e = _m4.makeRotationFromQuaternion(q).elements;   // column-major
+  const m3 = (r, c) => e[c * 4 + r];
+  return [0, 1, 2].map(i => [0, 1, 2].map(j => SIGN[i] * SIGN[j] * m3(PERM[i], PERM[j])));
+}
+
+// ===========================================================================
+// Small geometry helpers
+// ===========================================================================
+function mesh(geo, mat, shadow = true) {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = shadow; m.receiveShadow = shadow;
+  return m;
+}
+const rbox = (w, h, d, r, mat) => mesh(new RoundedBoxGeometry(w, h, d, 4, r), mat);
+const cyl = (rt, rb, h, mat, seg = 40) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+const at = (obj, x, y, z) => { obj.position.set(x, y, z); return obj; };
+function rod(a, b, r, mat) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+  const d = B.clone().sub(A);
+  const m = cyl(r, r, d.length(), mat, 16);
+  m.position.copy(A).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(UP, d.normalize());
+  return m;
+}
+const sphere = (r, mat, shadow = true) => mesh(new THREE.SphereGeometry(r, 24, 16), mat, shadow);
+function canvasTexture(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+// ===========================================================================
+// VIEW: Drone
+// ===========================================================================
+// Draws a texture in millimetres. Origin is the centre; canvas x → model +X, canvas y → model +Z,
+// so the top of the canvas is the far (-Z) end once the plane is laid flat.
+class Painter {
+  constructor(w, h, ppm, transparent = false) {
+    this.w = w; this.h = h; this.k = ppm;
+    this.c = document.createElement('canvas');
+    this.c.width = Math.round(w * ppm); this.c.height = Math.round(h * ppm);
+    this.g = this.c.getContext('2d');
+    this.transparent = transparent;
+  }
+  X(x) { return (x + this.w / 2) * this.k; }
+  Y(z) { return (z + this.h / 2) * this.k; }
+  fill(color) { this.g.fillStyle = color; this.g.fillRect(0, 0, this.c.width, this.c.height); return this; }
+  rect(x, z, w, h, color, r = 0) {
+    const g = this.g; g.fillStyle = color; g.beginPath();
+    g.roundRect(this.X(x - w / 2), this.Y(z - h / 2), w * this.k, h * this.k, r * this.k); g.fill(); return this;
+  }
+  circle(x, z, r, fill, stroke, lw = 0.2) {
+    const g = this.g; g.beginPath(); g.arc(this.X(x), this.Y(z), r * this.k, 0, Math.PI * 2);
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw * this.k; g.stroke(); }
+    return this;
+  }
+  path(points, lw, color, close = false, fill = null) {
+    const g = this.g; g.beginPath();
+    points.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, this.X(x), this.Y(z)));
+    if (close) g.closePath();
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (lw) { g.strokeStyle = color; g.lineWidth = lw * this.k; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); }
+    return this;
+  }
+  text(s, x, z, size, color, { align = 'center', angle = 0, weight = 700, font = 'system-ui, -apple-system, "Segoe UI", sans-serif' } = {}) {
+    const g = this.g; g.save(); g.translate(this.X(x), this.Y(z)); g.rotate(angle);
+    g.font = `${weight} ${size * this.k}px ${font}`; g.textAlign = align; g.textBaseline = 'middle';
+    g.fillStyle = color; g.fillText(s, 0, 0); g.restore(); return this;
+  }
+  texture() {
+    const t = new THREE.CanvasTexture(this.c);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+}
+// A textured plane lying flat (facing +Y), for printed board tops
+function decal(w, l, painter, y, props = {}) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ map: painter.texture(), transparent: painter.transparent, roughness: 0.6, metalness: 0.05, ...props }));
+  m.position.y = y; m.receiveShadow = true;
+  return m;
+}
+
+// Sensor X/Y/Z axes as labelled arrows (shared by Drone and Breadboard; on top of the model)
+const AXIS_COLORS = { X: '#ef4444', Y: '#22c55e', Z: '#3b82f6' };
+function textSprite(text, color, size, opacity = 1) {
+  const map = canvasTexture(256, 128, (g, w, h) => {
+    g.font = '700 84px system-ui, -apple-system, "Segoe UI", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 10; g.strokeStyle = 'rgba(14,15,18,0.85)'; g.strokeText(text, w / 2, h / 2 + 4);
+    g.fillStyle = color; g.fillText(text, w / 2, h / 2 + 4);
+  });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, opacity, depthTest: false }));
+  s.scale.set(size * 2, size, 1);
+  s.renderOrder = 10;
+  return s;
+}
+function sensorAxes(len, labelSize, radius) {
+  const g = new THREE.Group();
+  const head = radius * 7.5;
+  for (const [name, dir] of Object.entries(SENSOR_AXES)) {
+    const mat = new THREE.MeshBasicMaterial({ color: AXIS_COLORS[name], depthTest: false, transparent: true });
+    const a = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len - head, 16), mat);
+    shaft.position.y = (len - head) / 2;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(radius * 2.6, head, 24), mat);
+    cone.position.y = len - head / 2;
+    shaft.renderOrder = cone.renderOrder = 9;
+    a.add(shaft, cone);
+    a.quaternion.setFromUnitVectors(UP, dir);
+    g.add(a);
+    const s = textSprite(name, AXIS_COLORS[name], labelSize);
+    s.position.copy(dir).multiplyScalar(len + labelSize * 0.7);
+    g.add(s);
+  }
+  return g;
+}
+
+// Shared "studio": backdrop, image-based lighting, key/rim lights, shadow-catcher ground, bloom
+function createStudio({ bloomThreshold = 0.92, bloomStrength = 0.55 } = {}) {
+  const scene = new THREE.Scene();
+  scene.background = canvasTexture(512, 512, (g) => {
+    const grd = g.createRadialGradient(256, 210, 20, 256, 256, 360);
+    grd.addColorStop(0, '#2c2f36'); grd.addColorStop(0.55, '#1b1d21'); grd.addColorStop(1, '#111215');
+    g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
+  });
+  scene.fog = new THREE.Fog(0x15161a, 1400, 3600);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x1a1a1a, 0.55));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  sun.position.set(380, 900, 420);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -520, right: 520, top: 520, bottom: -520, near: 100, far: 2600 });
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.6;
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x8fb8ff, 1.6);
+  rim.position.set(-700, 260, -800);
+  scene.add(rim);
+
+  const GROUND_Y = -250;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.42 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = GROUND_Y;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  const grid = new THREE.GridHelper(6000, 60, 0x3a3e46, 0x272a30);
+  grid.position.y = GROUND_Y + 0.5;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.65;
+  scene.add(grid);
+
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), bloomStrength, 0.45, bloomThreshold));
+  composer.addPass(new OutputPass());
+  return { scene, composer };
+}
+
+function createDroneView() {
+  const { scene, composer } = createStudio();   // bloom makes the LEDs glow
+  const PROP_SPEED = 70;   // rad/s at full spin (visual only)
+
+  // --- Materials ---
+  const carbon = (rx, ry) => {
+    const t = canvasTexture(64, 64, (g) => {
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+        const along = (x + y) % 2 === 0;
+        const grd = along ? g.createLinearGradient(0, y * 8, 0, y * 8 + 8) : g.createLinearGradient(x * 8, 0, x * 8 + 8, 0);
+        grd.addColorStop(0, '#15171b'); grd.addColorStop(0.5, '#30343c'); grd.addColorStop(1, '#15171b');
+        g.fillStyle = grd; g.fillRect(x * 8, y * 8, 8, 8);
+      }
+    });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+    return t;
+  };
+  const disc = canvasTexture(256, 256, (g) => {
+    const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grd.addColorStop(0.00, 'rgba(255,255,255,0)');
+    grd.addColorStop(0.18, 'rgba(255,255,255,0.05)');
+    grd.addColorStop(0.75, 'rgba(255,255,255,0.32)');
+    grd.addColorStop(0.93, 'rgba(255,255,255,0.45)');
+    grd.addColorStop(1.00, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
+  });
+
+  const M = {
+    carbon:  new THREE.MeshStandardMaterial({ map: carbon(6, 8), roughness: 0.42, metalness: 0.35 }),
+    carbonArm: new THREE.MeshStandardMaterial({ map: carbon(14, 1.5), roughness: 0.42, metalness: 0.35 }),
+    shell:   new THREE.MeshPhysicalMaterial({ color: 0x24272d, roughness: 0.38, metalness: 0.55, clearcoat: 0.8, clearcoatRoughness: 0.18 }),
+    battery: new THREE.MeshPhysicalMaterial({ color: 0x31353d, roughness: 0.55, metalness: 0.2, clearcoat: 0.3 }),
+    accent:  new THREE.MeshStandardMaterial({ color: 0xff6a2b, roughness: 0.32, metalness: 0.55 }),
+    bell:    new THREE.MeshStandardMaterial({ color: 0x3b4049, roughness: 0.28, metalness: 0.95 }),
+    silver:  new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.2, metalness: 1.0 }),
+    rubber:  new THREE.MeshStandardMaterial({ color: 0x101113, roughness: 0.9, metalness: 0.0 }),
+    glass:   new THREE.MeshPhysicalMaterial({ color: 0x05070b, roughness: 0.04, metalness: 0.3, clearcoat: 1 }),
+    lensGlow: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x3a7bff, emissiveIntensity: 1.6 }),
+    ledFront: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x3fd8ff, emissiveIntensity: 2.6 }),
+    ledRear:  new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff0a1e, emissiveIntensity: 2.4 }),
+    strobe:   new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 0 }),
+    // Props: orange up front, graphite at the back (a real-world orientation cue)
+    bladeFront: new THREE.MeshStandardMaterial({ color: 0xff6a2b, roughness: 0.45, metalness: 0.1, transparent: true, side: THREE.DoubleSide }),
+    bladeRear:  new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.45, metalness: 0.1, transparent: true, side: THREE.DoubleSide }),
+    discFront: new THREE.MeshBasicMaterial({ map: disc, color: 0xffb08a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+    discRear:  new THREE.MeshBasicMaterial({ map: disc, color: 0x8d939d, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+  };
+
+  // --- The drone. Y is up, the nose points to -Z (away from the viewer). ---
+  const drone = new THREE.Group();
+
+  // Central body
+  drone.add(rbox(170, 12, 250, 5, M.carbon));                         // bottom frame plate
+  drone.add(at(rbox(132, 46, 192, 18, M.shell), 0, 29, 0));           // canopy
+  drone.add(at(rbox(2.5, 5, 150, 1, M.accent),  66.5, 30, 0));        // side accent stripes
+  drone.add(at(rbox(2.5, 5, 150, 1, M.accent), -66.5, 30, 0));
+  drone.add(at(rbox(82, 34, 132, 8, M.battery), 0, 69, 4));           // battery
+  drone.add(at(rbox(86, 37, 10, 3, M.accent), 0, 69, -36));           // battery straps
+  drone.add(at(rbox(86, 37, 10, 3, M.accent), 0, 69,  44));
+  drone.add(at(rbox(72, 6, 3, 1.4, M.ledFront), 0, 34, -96.5));       // front light bar
+  drone.add(at(rbox(72, 6, 3, 1.4, M.ledRear),  0, 34,  96.5));       // rear light bar
+  for (const [x, z] of [[-70, -110], [70, -110], [-70, 110], [70, 110]]) drone.add(at(cyl(5, 5, 3, M.silver, 16), x, 7, z));
+
+  // Antennas (rear)
+  for (const s of [-1, 1]) {
+    drone.add(rod([s * 30, 50, 90], [s * 44, 104, 124], 2.2, M.rubber));
+    drone.add(at(sphere(4.2, M.accent), s * 44, 104, 124));
+  }
+
+  // Camera gimbal (front, underneath)
+  drone.add(at(cyl(18, 18, 6, M.silver), 0, -9, -95));
+  drone.add(at(rbox(62, 8, 26, 3, M.shell), 0, -15, -100));
+  for (const s of [-1, 1]) drone.add(at(rbox(6, 34, 22, 2.5, M.shell), s * 28, -30, -100));
+  drone.add(at(rbox(44, 34, 42, 9, M.shell), 0, -34, -100));
+  const lens = at(cyl(14, 15, 12, M.glass), 0, -34, -126); lens.rotation.x = Math.PI / 2; drone.add(lens);
+  const lensRing = at(cyl(16.5, 16.5, 4, M.accent), 0, -34, -121); lensRing.rotation.x = Math.PI / 2; drone.add(lensRing);
+  const lensDot = at(mesh(new THREE.RingGeometry(4, 7, 32), M.lensGlow, false), 0, -34, -132.2); lensDot.rotation.y = Math.PI; drone.add(lensDot);
+
+  // Landing gear
+  for (const s of [-1, 1]) {
+    drone.add(rod([s * 42, -4, -58], [s * 74, -80, -64], 4, M.shell));
+    drone.add(rod([s * 42, -4,  58], [s * 74, -80,  64], 4, M.shell));
+    drone.add(rod([s * 74, -82, -112], [s * 74, -82, 112], 5.5, M.rubber));
+    drone.add(at(sphere(5.5, M.rubber), s * 74, -82, -112));
+    drone.add(at(sphere(5.5, M.rubber), s * 74, -82,  112));
+  }
+
+  // Props
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(0, -7);
+  bladeShape.bezierCurveTo(30, -17, 72, -15, 112, -9);
+  bladeShape.quadraticCurveTo(127, -6, 126, 0);
+  bladeShape.quadraticCurveTo(125, 6, 110, 6);
+  bladeShape.bezierCurveTo(72, 9, 30, 10, 0, 7);
+  bladeShape.lineTo(0, -7);
+  const BLADE = new THREE.ExtrudeGeometry(bladeShape, { depth: 2, bevelEnabled: false, curveSegments: 16 })
+    .translate(0, 0, -1).rotateX(-Math.PI / 2);
+  const DISC_GEO = new THREE.RingGeometry(15, 128, 72).rotateX(-Math.PI / 2);
+
+  function makeProp(front, dir) {
+    const prop = new THREE.Group();
+    const blades = new THREE.Group();
+    for (const a of [0, Math.PI]) {
+      const holder = new THREE.Group();
+      holder.rotation.y = a;
+      const b = mesh(BLADE, front ? M.bladeFront : M.bladeRear);
+      b.rotation.x = 0.2 * dir;   // blade pitch matches spin direction
+      holder.add(b);
+      blades.add(holder);
+    }
+    blades.add(cyl(9, 11, 8, M.silver, 24));                     // hub
+    blades.add(at(cyl(5.5, 5.5, 8, M.silver, 6), 0, 7, 0));      // prop nut
+    const d = mesh(DISC_GEO, front ? M.discFront : M.discRear, false);
+    d.position.y = 1.5;
+    d.renderOrder = 2;
+    prop.add(blades, d);
+    prop.userData = { blades, dir };
+    return prop;
+  }
+
+  // Arms + motors (X configuration)
+  const R_MOTOR = 240;
+  const props = [];
+  for (const m of [
+    { x: -1, z: -1, front: true,  dir:  1 },
+    { x:  1, z: -1, front: true,  dir: -1 },
+    { x: -1, z:  1, front: false, dir: -1 },
+    { x:  1, z:  1, front: false, dir:  1 },
+  ]) {
+    const ang = Math.atan2(m.z, m.x);
+    const c = Math.cos(ang), s = Math.sin(ang);
+
+    const arm = at(rbox(200, 14, 28, 6, M.carbonArm), c * 140, 4, s * 140);
+    arm.rotation.y = -ang;
+    drone.add(arm);
+    const tip = at(rbox(26, 15, 29, 6, M.accent), c * 205, 4, s * 205);
+    tip.rotation.y = -ang;
+    drone.add(tip);
+
+    const motor = at(new THREE.Group(), c * R_MOTOR, 0, s * R_MOTOR);
+    motor.add(at(cyl(29, 29, 8, M.carbon), 0, 6, 0));        // motor mount
+    motor.add(at(cyl(18, 21, 10, M.silver), 0, 15, 0));      // base / stator
+    motor.add(at(cyl(23, 23, 22, M.bell), 0, 31, 0));        // bell
+    motor.add(at(cyl(23.6, 23.6, 4, M.accent), 0, 40, 0));   // anodized ring
+    motor.add(at(cyl(10, 13, 6, M.silver), 0, 45, 0));       // shaft cap
+    // Under-arm LED: steady cyan in front, red at the rear plus a white strobe
+    motor.add(at(sphere(7.5, m.front ? M.ledFront : M.ledRear, false), 0, -2, 0));
+    if (!m.front) motor.add(at(sphere(4.5, M.strobe, false), 0, -6, 14 * Math.sign(m.z)));
+
+    const prop = at(makeProp(m.front, m.dir), 0, 50, 0);
+    motor.add(prop);
+    props.push(prop);
+    drone.add(motor);
+  }
+
+  // Sensor X/Y/Z axes (A key)
+  const axes = sensorAxes(260, 40, 3);
+  axes.visible = false;
+  drone.add(axes);
+
+  // rig = hover bob (position only); drone = orientation from the IMU
+  const rig = new THREE.Group();
+  rig.add(drone);
+  scene.add(rig);
+
+  let spin = 0;
+  return {
+    object: drone,
+    span: 980,
+    homeDir: new THREE.Vector3(0, 0.5, 1),      // from behind, nose away: matches holding the board
+    toneMapping: THREE.ACESFilmicToneMapping,
+    exposure: 1.05,
+    help: 'Drag to orbit · double-click to reset view · <kbd>Z</kbd> zero · <kbd>A</kbd> axes',
+    onKey(k) { if (k === 'a') axes.visible = !axes.visible; },
+    resize(w, h) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); },
+    update(dt, t, live) {
+      // Props spool up while data is flowing and wind down when it stops
+      spin += ((live ? 1 : 0.12) - spin) * Math.min(1, dt * (live ? 1.6 : 0.8));
+      for (const p of props) p.userData.blades.rotation.y += p.userData.dir * spin * PROP_SPEED * dt;
+      const blur = THREE.MathUtils.smoothstep(spin, 0.25, 0.9);
+      M.bladeFront.opacity = M.bladeRear.opacity = 1 - 0.82 * blur;
+      M.discFront.opacity = M.discRear.opacity = 0.95 * blur;
+      rig.position.y = Math.sin(t * 1.7) * 6 * spin;                 // gentle hover bob
+      const ph = t % 1.4;                                            // rear strobe: double flash
+      M.strobe.emissiveIntensity = (ph < 0.05 || (ph > 0.13 && ph < 0.18)) ? 9 : 0;
+    },
+    render() { composer.render(); },
+  };
+}
+
+// ===========================================================================
+// VIEW: Cube — the plain, mathematical view
+// ===========================================================================
+function createCubeView() {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x17181c);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.1));
+  const key = new THREE.DirectionalLight(0xffffff, 1.6);
+  key.position.set(300, 600, 500);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.5);
+  fill.position.set(-400, -200, -300);
+  scene.add(fill);
+
+  const grid = new THREE.GridHelper(2400, 24, 0x34373e, 0x24262b);
+  grid.position.y = -260;
+  scene.add(grid);
+
+  const COLORS = { X: '#ef4444', Y: '#22c55e', Z: '#3b82f6' };
+
+  function label(text, color, size, opacity = 1) {
+    const map = canvasTexture(256, 128, (g, w, h) => {
+      g.font = '700 84px system-ui, -apple-system, "Segoe UI", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 10; g.strokeStyle = 'rgba(14,15,18,0.85)'; g.strokeText(text, w / 2, h / 2 + 4);
+      g.fillStyle = color; g.fillText(text, w / 2, h / 2 + 4);
+    });
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, opacity, depthTest: false }));
+    s.scale.set(size * 2, size, 1);
+    s.renderOrder = 10;
+    return s;
+  }
+
+  function arrow(dir, len, color, radius = 4.5, head = 34) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len - head, 20), mat);
+    shaft.position.y = (len - head) / 2;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(radius * 2.7, head, 28), mat);
+    cone.position.y = len - head / 2;
+    g.add(shaft, cone);
+    g.quaternion.setFromUnitVectors(UP, dir);
+    return g;
+  }
+
+  // World frame: faint dashed axes that never move (X₀ Y₀ Z₀)
+  for (const [name, dir] of Object.entries(SENSOR_AXES)) {
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), dir.clone().multiplyScalar(360)]);
+    const line = new THREE.Line(geo, new THREE.LineDashedMaterial({
+      color: COLORS[name], dashSize: 14, gapSize: 10, transparent: true, opacity: 0.5 }));
+    line.computeLineDistances();
+    scene.add(line);
+    scene.add(at(label(name + '₀', COLORS[name], 30, 0.6), ...dir.clone().multiplyScalar(392).toArray()));
+  }
+
+  // Body: the cube and its own X/Y/Z axes, which rotate with the sensor
+  const body = new THREE.Group();
+  const S = 200;
+
+  // BoxGeometry face order is three's +x, -x, +y, -y, +z, -z; name each face by the sensor axis it faces
+  const faces = [['−Y', 'Y'], ['+Y', 'Y'], ['+Z', 'Z'], ['−Z', 'Z'], ['−X', 'X'], ['+X', 'X']];
+  const faceMats = faces.map(([text, ax]) => {
+    const positive = text[0] === '+';
+    const map = canvasTexture(256, 256, (g, w, h) => {
+      g.fillStyle = '#2b2e35'; g.fillRect(0, 0, w, h);
+      g.globalAlpha = positive ? 0.22 : 0.09; g.fillStyle = COLORS[ax]; g.fillRect(0, 0, w, h);
+      g.globalAlpha = 1;
+      g.font = '700 92px system-ui, -apple-system, "Segoe UI", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.globalAlpha = positive ? 1 : 0.55; g.fillStyle = COLORS[ax]; g.fillText(text, w / 2, h / 2 + 6);
+    });
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0 });
+  });
+  const boxGeo = new THREE.BoxGeometry(S, S, S);
+  body.add(new THREE.Mesh(boxGeo, faceMats));
+  body.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo),
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })));
+  body.add(new THREE.Mesh(new THREE.SphereGeometry(9, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffffff })));
+
+  for (const [name, dir] of Object.entries(SENSOR_AXES)) {
+    body.add(arrow(dir, 300, COLORS[name]));
+    body.add(at(label(name, COLORS[name], 46), ...dir.clone().multiplyScalar(338).toArray()));
+  }
+  scene.add(body);
+
+  return {
+    object: body,
+    span: 1050,
+    homeDir: new THREE.Vector3(-1, 0.85, -1),   // textbook view: X toward you (lower left), Y right, Z up
+    toneMapping: THREE.NoToneMapping,
+    exposure: 1,
+    help: 'Drag to orbit · double-click to reset view · <kbd>Z</kbd> zero<br>Solid arrows: sensor axes · dashed: world frame',
+    onKey() {},
+    resize() {},
+    update() {},
+    render() { renderer.render(scene, camera); },
+  };
+}
+
+// ===========================================================================
+// VIEW: Breadboard — the workshop build: ESP32 DevKit + GY-521 (MPU6050) on a half-size breadboard
+//
+// Modelled in millimetres from the reference photos, then scaled up.
+// Breadboard: 30 rows (row 30 = far end, -Z), columns a–e on the right (+X), f–j on the left.
+// ESP32 (38-pin, USB-C): pins in columns j and b, rows 12–30, USB at the far end.
+// GY-521: header in column b, rows 1–8 (INT row 8 … VCC row 1).
+// Jumpers in column a: GND row 25 → GND, G26 row 21 → SCL, G25 row 20 → SDA, 3V3 row 12 → VCC.
+// The GY-521's printed +X points toward the ESP32 (far) and +Y away from its header (left), which
+// is exactly the sensor frame used everywhere in this page, so no extra rotation is needed.
+// ===========================================================================
+function createBreadboardView() {
+  const { scene, composer } = createStudio({ bloomThreshold: 6, bloomStrength: 0.8 });
+  const MM = 6;                                  // scene units per millimetre
+  const P = 2.54;                                // 0.1" pitch
+  const rowZ = r => (15.5 - r) * P;              // row 1 nearest the viewer, row 30 farthest
+  const COL = { a: 13.97, b: 11.43, c: 8.89, d: 6.35, e: 3.81, f: -3.81, g: -6.35, h: -8.89, i: -11.43, j: -13.97 };
+  const BB = { w: 54.5, h: 8.5, l: 82.5 };
+  const WIRE = { white: '#e7e7e3', yellow: '#f2c21b', green: '#17a05a', orange: '#ff7846' };
+
+  const mat = {
+    plastic: new THREE.MeshPhysicalMaterial({ color: 0xf1efe8, roughness: 0.55, metalness: 0, clearcoat: 0.2 }),
+    pcbBlack: new THREE.MeshStandardMaterial({ color: 0x131417, roughness: 0.55, metalness: 0.1 }),
+    pcbBlue: new THREE.MeshStandardMaterial({ color: 0x1f4fae, roughness: 0.5, metalness: 0.1 }),
+    headerYellow: new THREE.MeshStandardMaterial({ color: 0xe9c21c, roughness: 0.5 }),
+    headerBlack: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.6 }),
+    pin: new THREE.MeshStandardMaterial({ color: 0xd8dce2, roughness: 0.22, metalness: 1 }),
+    solder: new THREE.MeshStandardMaterial({ color: 0xc4c8ce, roughness: 0.18, metalness: 1 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0xb9bdc3, roughness: 0.42, metalness: 1 }),
+    darkMetal: new THREE.MeshStandardMaterial({ color: 0x2c2e33, roughness: 0.4, metalness: 0.7 }),
+    chip: new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.45, metalness: 0.2 }),
+    capTan: new THREE.MeshStandardMaterial({ color: 0xb59c6c, roughness: 0.5 }),
+    housing: new THREE.MeshStandardMaterial({ color: 0x151517, roughness: 0.55 }),
+    ledRed: new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2a1a, emissiveIntensity: 0.3 }),
+    ledGreen: new THREE.MeshStandardMaterial({ color: 0x002200, emissive: 0x3dff6a, emissiveIntensity: 0.3 }),
+  };
+
+  const box = (w, h, d, m) => mesh(new THREE.BoxGeometry(w, h, d), m);
+  const root = new THREE.Group();                // orientation from the IMU
+  const model = new THREE.Group();               // millimetre model, centred on the pivot
+  model.scale.setScalar(MM);
+  model.position.y = -18 * MM;
+  root.add(model);
+  scene.add(root);
+
+  // ---------------- Breadboard ----------------
+  const bb = new Painter(BB.w, BB.l, 14);
+  bb.fill('#f3f1eb');
+  bb.rect(0, 0, 3.4, BB.l, '#e2dfd6').rect(0, 0, 1.3, BB.l, '#d3d0c6');            // centre channel
+  for (const s of [-1, 1]) bb.rect(s * 17.9, 0, 0.5, BB.l, '#dedbd2');               // rail strip seams
+  const hole = (x, z) => { bb.rect(x, z, 1.3, 1.3, '#4a4945', 0.18); bb.rect(x, z + 0.15, 0.95, 0.85, '#1d1d1c', 0.12); };
+  for (let r = 1; r <= 30; r++) for (const x of Object.values(COL)) hole(x, rowZ(r));
+  for (let k = 0; k < 25; k++) {
+    const z = -35.56 + (k + Math.floor(k / 5)) * P;
+    for (const x of [-22.0, -19.5, 19.5, 22.0]) hole(x, z);
+  }
+  // Rail stripes: left rail is − outside / + inside, right rail is − inside / + outside
+  const BLUE = '#2f8fd8', RED = '#e24b5e';
+  for (const [x, c] of [[-24.6, BLUE], [-16.9, RED], [16.9, BLUE], [24.6, RED]]) {
+    bb.path([[x, -37.6], [x, 37.6]], 0.42, c);
+    for (const z of [-39.6, 39.6]) bb.text(c === RED ? '+' : '−', x, z, 2.4, c, { weight: 600 });
+  }
+  for (let r = 1; r <= 30; r++) for (const x of [-15.5, 15.5]) bb.text(String(r), x, rowZ(r), 1.05, '#6b6860', { weight: 600 });
+  for (const [c, x] of Object.entries(COL)) for (const z of [rowZ(30) - 2.6, rowZ(1) + 2.6]) bb.text(c, x, z, 1.4, '#6b6860', { weight: 600 });
+  model.add(at(rbox(BB.w, BB.h, BB.l, 1.2, mat.plastic), 0, BB.h / 2, 0));
+  model.add(decal(BB.w, BB.l, bb, BB.h + 0.02, { roughness: 0.55 }));
+
+  // Header pin sticking up through a board, with its solder blob
+  const pinGeo = new THREE.BoxGeometry(0.64, 2.3, 0.64);
+  const blobGeo = new THREE.SphereGeometry(0.95, 14, 8).scale(1, 0.45, 1);
+  function pinAt(parent, x, z, top) {
+    parent.add(at(mesh(pinGeo, mat.pin), x, top + 1.0, z));
+    parent.add(at(mesh(blobGeo, mat.solder), x, top + 0.12, z));
+  }
+
+  // ---------------- ESP32 DevKit (38-pin, USB-C) ----------------
+  const ESP = { w: 28.5, t: 1.6, l: 52 };
+  const esp = at(new THREE.Group(), (COL.j + COL.b) / 2, BB.h + 2.5, rowZ(21));
+  model.add(esp);
+  const espPinZ = r => rowZ(r) - rowZ(21);
+  const espPinX = (COL.b - COL.j) / 2;                       // ±12.7
+  const LEFT = ['CLK', 'SD0', 'SD1', 'G15', 'G2', 'G0', 'G4', 'G16', 'G17', 'G5', 'G18', 'G19', 'GND', 'G21', 'RXD', 'TXD', 'G22', 'G23', 'GND'];
+  const RIGHT = ['V5', 'CMD', 'SD3', 'SD2', 'G13', 'GND', 'G12', 'G14', 'G27', 'G26', 'G25', 'G33', 'G32', 'G35', 'G34', 'SN', 'SP', 'EN', '3V3'];
+  const RIGHT_WIRED = { 25: WIRE.white, 21: WIRE.yellow, 20: WIRE.green, 12: WIRE.orange };   // by row
+
+  const ep = new Painter(ESP.w, ESP.l, 20);
+  ep.fill('#141518');
+  ep.rect(0, 0, ESP.w - 0.6, ESP.l - 0.6, '#17181c', 1.2);
+  for (const [x, z] of [[-12.2, -24], [12.2, -24], [-12.2, 24], [12.2, 24]]) ep.circle(x, z, 1.5, '#0d0d0f', '#bfa25a', 0.45);
+  for (let i = 0; i < 19; i++) {
+    const r = 30 - i, z = espPinZ(r);
+    for (const s of [-1, 1]) ep.circle(s * espPinX, z, 1.0, '#c9a24a').circle(s * espPinX, z, 0.42, '#2b2b2b');
+    ep.text(LEFT[i], -espPinX + 1.6, z, 1.15, '#f1f1f1', { align: 'left' });
+    ep.text(RIGHT[i], espPinX - 1.6, z, 1.15, RIGHT_WIRED[r] || '#f1f1f1', { align: 'right', weight: RIGHT_WIRED[r] ? 800 : 700 });
+  }
+  ep.text('BOOT', -8.3, -20.3, 0.95, '#f1f1f1').text('RST', 8.3, -20.3, 0.95, '#f1f1f1');
+  esp.add(at(rbox(ESP.w, ESP.t, ESP.l, 0.5, mat.pcbBlack), 0, ESP.t / 2, 0));
+  esp.add(decal(ESP.w, ESP.l, ep, ESP.t + 0.01, { roughness: 0.5 }));
+  for (const s of [-1, 1]) esp.add(at(box(2.5, 2.5, 48.3, mat.headerYellow), s * espPinX, -1.25, 0));
+  for (let r = 12; r <= 30; r++) for (const s of [-1, 1]) pinAt(esp, s * espPinX, espPinZ(r), ESP.t);
+
+  // WROOM module: black carrier, metal shield, PCB antenna toward the 3V3 end
+  const TOP = ESP.t;
+  esp.add(at(box(18, 0.8, 25.5, mat.pcbBlack), 0, TOP + 0.4, 13.25));
+  const sh = new Painter(16, 17, 24);
+  const grd = sh.g.createLinearGradient(0, 0, sh.c.width, sh.c.height);
+  grd.addColorStop(0, '#d9dde2'); grd.addColorStop(0.5, '#bfc4ca'); grd.addColorStop(1, '#d2d6db');
+  sh.g.fillStyle = grd; sh.g.fillRect(0, 0, sh.c.width, sh.c.height);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if ((i * 7 + j * 13) % 3) sh.rect(-5.6 + i * 0.6, -5.6 + j * 0.6, 0.55, 0.55, '#7d838b');
+  sh.text('ESP-32', 1.5, 4.2, 2.4, '#8b9097', { weight: 800 }).text('WROOM-32', 1.5, 6.6, 1.1, '#8b9097')
+    .text('Wi-Fi · BT', 3.6, -4.6, 1.0, '#8b9097').text('CE  FCC', 3.6, -3.0, 1.0, '#8b9097');
+  esp.add(at(box(16, 2.4, 17, mat.metal), 0, TOP + 0.8 + 1.2, 9.4));
+  esp.add(at(decal(16, 17, sh, 0, { metalness: 0.9, roughness: 0.32 }), 0, TOP + 0.8 + 2.41, 9.4));
+  const ant = new Painter(17, 7, 24, true);
+  const zig = []; for (let i = 0; i <= 12; i++) { const x = -7 + i * (14 / 12); zig.push([x, i % 2 ? -2.2 : 2.2]); }
+  ant.path([[-7.5, 2.8], ...zig, [7.5, -2.8]], 0.45, '#b8963f');
+  esp.add(at(decal(17, 7, ant, 0, { metalness: 0.8, roughness: 0.35 }), 0, TOP + 0.81, 22));
+
+  // USB-C, buttons, chips, passives
+  esp.add(at(rbox(9, 3.2, 7.5, 1.2, mat.metal), 0, TOP + 1.6, -ESP.l / 2 + 3.2));
+  esp.add(at(rbox(7.2, 1.3, 0.6, 0.5, mat.chip), 0, TOP + 1.6, -ESP.l / 2 - 0.55));
+  for (const s of [-1, 1]) {
+    esp.add(at(rbox(3.8, 1.4, 3.2, 0.3, mat.darkMetal), s * 8.3, TOP + 0.7, -23.2));
+    esp.add(at(cyl(0.85, 0.85, 1.0, mat.chip, 20), s * 8.3, TOP + 1.9, -23.2));
+  }
+  esp.add(at(rbox(4, 0.9, 4, 0.2, mat.chip), -1.8, TOP + 0.45, -13.6));               // USB-UART bridge
+  esp.add(at(box(6.5, 1.6, 3.5, mat.chip), 7.1, TOP + 0.8, -15.2));                    // AMS1117 regulator
+  esp.add(at(box(3.2, 0.3, 1.8, mat.metal), 7.1, TOP + 0.15, -17.6));
+  esp.add(at(box(3.5, 1.9, 2.0, mat.chip), 3.5, TOP + 0.95, -7.5));                    // tantalum cap
+  for (let i = 0; i < 8; i++) esp.add(at(box(1.0, 0.55, 2.0, i % 2 ? mat.capTan : mat.chip), -7.7 + i * 2.2, TOP + 0.28, -0.8));
+  for (let i = 0; i < 5; i++) esp.add(at(box(2.0, 0.55, 1.0, i % 2 ? mat.chip : mat.capTan), -7.2, TOP + 0.28, -20 + i * 2.6));
+  const espLed = at(box(1.0, 0.6, 1.6, mat.ledRed), -6.2, TOP + 0.3, -10.5);
+  esp.add(espLed);
+
+  // ---------------- GY-521 / HW-123 (MPU6050) ----------------
+  const MPU = { w: 15.6, t: 1.6, l: 21 };
+  const mpuCx = COL.b + 1.3 - MPU.w / 2;                      // header 1.3 mm in from the board edge
+  const mpu = at(new THREE.Group(), mpuCx, BB.h + 2.5, (rowZ(1) + rowZ(8)) / 2);
+  model.add(mpu);
+  const mpuPinX = COL.b - mpuCx;
+  const mpuPinZ = r => rowZ(r) - (rowZ(1) + rowZ(8)) / 2;
+  const MPU_PINS = { 8: 'INT', 7: 'AD0', 6: 'XCL', 5: 'XDA', 4: 'SDA', 3: 'SCL', 2: 'GND', 1: 'VCC' };
+  const MPU_WIRED = { 4: WIRE.green, 3: WIRE.yellow, 2: WIRE.white, 1: WIRE.orange };
+
+  const mp = new Painter(MPU.w, MPU.l, 28);
+  mp.fill('#1f4fae');
+  mp.rect(0, 0, MPU.w - 0.5, MPU.l - 0.5, '#2253b6', 0.8);
+  for (let r = 1; r <= 8; r++) {
+    const z = mpuPinZ(r);
+    mp.circle(mpuPinX, z, 0.95, '#d4ae55').circle(mpuPinX, z, 0.4, '#2b2b2b');
+    mp.text(MPU_PINS[r], mpuPinX - 1.4, z, 1.1, MPU_WIRED[r] || '#f4f6fb', { align: 'right', weight: MPU_WIRED[r] ? 800 : 700 });
+  }
+  for (const z of [-8.0, 8.0]) mp.circle(-5.3, z, 2.15, '#d4ae55').circle(-5.3, z, 1.5, '#e9e6de');
+  mp.text('ITG/MPU', -4.8, 0, 1.45, '#f4f6fb', { angle: -Math.PI / 2 });
+  mp.text('HW-123', 1.2, -9.5, 0.95, '#f4f6fb');
+  // Printed axis icon: +X toward INT (the ESP32 end), +Y away from the header
+  const ox = -1.2, oz = -4.4;
+  mp.path([[ox, oz], [ox, oz - 3]], 0.25, '#f4f6fb').path([[ox - 0.55, oz - 2.4], [ox, oz - 3.2], [ox + 0.55, oz - 2.4]], 0, null, true, '#f4f6fb');
+  mp.path([[ox, oz], [ox - 2.6, oz]], 0.25, '#f4f6fb').path([[ox - 2.0, oz - 0.55], [ox - 2.8, oz], [ox - 2.0, oz + 0.55]], 0, null, true, '#f4f6fb');
+  mp.text('+X', ox + 0.4, oz - 3.0, 0.9, '#f4f6fb', { align: 'left' }).text('+Y', ox - 2.7, oz + 1.0, 0.9, '#f4f6fb');
+  mpu.add(at(rbox(MPU.w, MPU.t, MPU.l, 0.4, mat.pcbBlue), 0, MPU.t / 2, 0));
+  mpu.add(decal(MPU.w, MPU.l, mp, MPU.t + 0.01, { roughness: 0.45 }));
+  mpu.add(at(box(2.5, 2.5, 20.3, mat.headerBlack), mpuPinX, -1.25, 0));
+  for (let r = 1; r <= 8; r++) pinAt(mpu, mpuPinX, mpuPinZ(r), MPU.t);
+  mpu.add(at(rbox(4, 0.9, 4, 0.2, mat.chip), -0.3, MPU.t + 0.45, 0.6));                // MPU6050
+  for (const [x, z, w, d, m] of [[2.6, -4.2, 1.0, 2.0, mat.capTan], [-2.6, 4.4, 1.0, 2.0, mat.chip], [2.7, 4.4, 2.0, 1.0, mat.capTan],
+    [0.4, -6.8, 2.0, 1.0, mat.chip], [-3.0, -4.0, 1.0, 2.0, mat.chip], [0.3, 4.9, 2.0, 1.0, mat.capTan]]) mpu.add(at(box(w, 0.55, d, m), x, MPU.t + 0.28, z));
+  mpu.add(at(box(2.9, 1.1, 1.6, mat.chip), 2.6, MPU.t + 0.55, 8.4));                    // 3.3 V regulator
+  const mpuLed = at(box(1.0, 0.6, 1.6, mat.ledGreen), 1.9, MPU.t + 0.3, -6.0);
+  mpu.add(mpuLed);
+
+  // Sensor axes drawn at the MPU6050 chip (A key)
+  const axes = sensorAxes(24, 6.5, 0.6);
+  axes.position.set(mpuCx - 0.3, BB.h + 2.5 + MPU.t + 1.0, mpu.position.z + 0.6);
+  model.add(axes);
+
+  // ---------------- Dupont jumpers ----------------
+  const HOUSING_H = 14;
+  const housingGeo = new THREE.BoxGeometry(2.35, HOUSING_H, 2.35);
+  const yTop = BB.h + HOUSING_H;
+  const x0 = COL.a;
+  const wires = [
+    { color: WIRE.white,  from: 25, to: 2, bulge: 7,  peak: 47, dz: 0 },
+    { color: WIRE.yellow, from: 21, to: 3, bulge: 5,  peak: 50, dz: 0 },
+    { color: WIRE.green,  from: 20, to: 4, bulge: 3.5, peak: 52, dz: 0 },
+    { color: WIRE.orange, from: 12, to: 1, bulge: 11, peak: 45, dz: 3 },
+  ];
+  for (const w of wires) {
+    const zA = rowZ(w.from), zB = rowZ(w.to), zM = (zA + zB) / 2 + w.dz;
+    for (const z of [zA, zB]) model.add(at(mesh(housingGeo, mat.housing), x0, BB.h + HOUSING_H / 2, z));
+    const pts = [
+      [x0, yTop - 1, zA], [x0 + 0.6, yTop + 7, zA + (zM - zA) * 0.05],
+      [x0 + w.bulge * 0.7, w.peak - 3, zA + (zM - zA) * 0.55], [x0 + w.bulge, w.peak, zM],
+      [x0 + w.bulge * 0.7, w.peak - 3, zB + (zM - zB) * 0.55], [x0 + 0.6, yTop + 7, zB + (zM - zB) * 0.05], [x0, yTop - 1, zB],
+    ].map(p => new THREE.Vector3(...p));
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
+    model.add(mesh(new THREE.TubeGeometry(curve, 140, 0.8, 12, false),
+      new THREE.MeshPhysicalMaterial({ color: w.color, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 })));
+  }
+
+  let glow = 0;
+  return {
+    object: root,
+    span: 820,
+    homeDir: new THREE.Vector3(0.35, 0.95, 1),   // from behind the MPU end, USB pointing away, like the top photo
+    toneMapping: THREE.ACESFilmicToneMapping,
+    exposure: 1.0,
+    help: 'Drag to orbit · double-click to reset view · <kbd>Z</kbd> zero · <kbd>A</kbd> sensor axes',
+    onKey(k) { if (k === 'a') axes.visible = !axes.visible; },
+    resize(w, h) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); },
+    update(dt, t, live) {
+      // Power LEDs light up while the board is streaming
+      glow += ((live ? 1 : 0) - glow) * Math.min(1, dt * 4);
+      mat.ledRed.emissiveIntensity = 0.3 + 16 * glow;
+      mat.ledGreen.emissiveIntensity = 0.3 + 14 * glow;
+    },
+    render() { composer.render(); },
+  };
+}
+
+// ===========================================================================
+// View switching + start menu
+// ===========================================================================
+const el = id => document.getElementById(id);
+const VIEW_FACTORIES = { drone: createDroneView, cube: createCubeView, breadboard: createBreadboardView };
+const views = {};
+let view = null, viewName = null;
+
+function activate(name) {
+  view = views[name] ??= VIEW_FACTORIES[name]();
+  viewName = name;
+  renderer.toneMapping = view.toneMapping;
+  renderer.toneMappingExposure = view.exposure;
+  view.object.quaternion.copy(targetQ);
+  document.body.classList.toggle('cube', name === 'cube');
+  el('matrix').hidden = name !== 'cube';
+  el('help').innerHTML = view.help;
+  document.querySelectorAll('.choice').forEach(b => b.classList.toggle('current', b.dataset.view === name));
+  userMovedCamera = false;
+  resize();
+  updateMatrix();
+}
+
+const menu = el('menu');
+let menuOpen = true;
+function openMenu() {
+  menuOpen = true;
+  menu.classList.remove('hidden');
+  (menu.querySelector('.choice.current') || menu.querySelector('.choice')).focus();
+}
+function closeMenu() { menuOpen = false; menu.classList.add('hidden'); }
+menu.querySelectorAll('.choice').forEach(b => b.addEventListener('click', () => { activate(b.dataset.view); closeMenu(); }));
+el('views').addEventListener('click', openMenu);
+
+// ===========================================================================
+// HUD + rotation matrix
+// ===========================================================================
+const hud = { roll: el('roll'), pitch: el('pitch'), yaw: el('yaw') };
+const fmt = v => (v >= 0 ? ' ' : '') + v.toFixed(2) + '°';   // figure-space keeps sign column stable
+const wrap = a => ((a + 180) % 360 + 360) % 360 - 180;
+const matrixCells = [0, 1, 2].map(i => [0, 1, 2].map(j => el(`m${i}${j}`)));
+function updateMatrix() {
+  if (viewName !== 'cube') return;
+  const R = sensorMatrix(targetQ);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    const v = Math.abs(R[i][j]) < 5e-4 ? 0 : R[i][j];
+    matrixCells[i][j].textContent = (v < 0 ? '−' : ' ') + Math.abs(v).toFixed(3);
+  }
+}
+
+function setStatus(kind, text) {
+  el('dot').className = 'dot ' + (kind || '');
+  el('msg').textContent = text;
+}
+
+const state = { roll: 0, pitch: 0, yaw: 0 };   // raw from device
+const offset = { roll: 0, pitch: 0, yaw: 0 };  // set by Zero
+let lastSampleT = -Infinity;
+function applyReading(r, p, y) {
+  state.roll = r; state.pitch = p; state.yaw = y;
+  const R = wrap(r - offset.roll), P = wrap(p - offset.pitch), Y = wrap(y - offset.yaw);
+  hud.roll.textContent = fmt(R);
+  hud.pitch.textContent = fmt(P);
+  hud.yaw.textContent = fmt(Y);
+  setTarget(R, P, Y);
+  updateMatrix();
+  lastSampleT = performance.now();
+  samples++;
+}
+
+// Sample-rate meter
+let samples = 0, lastRateT = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  const hz = samples / ((now - lastRateT) / 1000);
+  samples = 0; lastRateT = now;
+  el('rate').textContent = (port || demoOn) && hz > 0 ? `· ${hz.toFixed(0)} Hz` : '';
+}, 1000);
+
+// ===========================================================================
+// Parsing. Wire protocol (see README): exactly three finite numbers "roll/pitch/yaw\n".
+// Anything else (e.g. "# Keep still: calibrating gyro") is never applied to the model;
+// it is shown in the status bar so students can see what their board is printing.
+// ===========================================================================
+function handleLine(line) {
+  line = line.trim();
+  if (!line) return;
+  const parts = line.split('/');
+  if (parts.length === 3 && parts.every(s => s.trim() !== '')) {
+    const nums = parts.map(Number);
+    if (nums.every(Number.isFinite)) { applyReading(...nums); return; }
+  }
+  const text = line.replace(/^#\s*/, '').slice(0, 160);
+  setStatus(/fail|error/i.test(text) ? 'err' : 'warn', text);
+}
+
+// ===========================================================================
+// Web Serial
+// ===========================================================================
+let port = null, reader = null, keepReading = false;
+const btnConnect = el('connect');
+
+async function connect() {
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: BAUD });
+  } catch (e) {
+    port = null;
+    if (e.name !== 'NotFoundError') setStatus('err', 'Could not open port: ' + e.message +
+      ' (is the Arduino IDE Serial Monitor still open?)');
+    return;
+  }
+  stopDemo();
+  btnConnect.textContent = 'Disconnect';
+  btnConnect.classList.remove('primary');
+  setStatus('ok', 'Connected · waiting for data…');
+  readLoop();
+}
+
+async function readLoop() {
+  keepReading = true;
+  let buf = '';
+  let gotData = false;
+  while (port && port.readable && keepReading) {
+    const decoder = new TextDecoderStream();
+    const closed = port.readable.pipeTo(decoder.writable).catch(() => {});
+    reader = decoder.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i);
+          buf = buf.slice(i + 1);
+          if (!gotData) { gotData = true; setStatus('ok', 'Connected'); }
+          handleLine(line);
+        }
+        if (buf.length > 4096) buf = '';   // garbage guard (wrong baud rate)
+      }
+    } catch (e) {
+      if (keepReading) setStatus('err', 'Serial error: ' + e.message);
+    } finally {
+      reader.releaseLock();
+      reader = null;
+    }
+    await closed;
+  }
+  await cleanup();
+}
+
+async function disconnect() {
+  keepReading = false;
+  if (reader) { try { await reader.cancel(); } catch {} }
+}
+
+async function cleanup() {
+  if (port) { try { await port.close(); } catch {} }
+  port = null;
+  btnConnect.textContent = 'Connect';
+  btnConnect.classList.add('primary');
+  if (!demoOn) setStatus('', 'Disconnected.');
+}
+
+btnConnect.addEventListener('click', () => (port ? disconnect() : connect()));
+
+if ('serial' in navigator) {
+  navigator.serial.addEventListener('disconnect', e => {
+    if (e.target === port) { keepReading = false; setStatus('err', 'Device unplugged.'); }
+  });
+} else {
+  btnConnect.disabled = true;
+  el('unsupported').style.display = 'block';
+  setStatus('err', 'Web Serial not supported in this browser.');
+}
+
+// ===========================================================================
+// Zero / Demo
+// ===========================================================================
+el('zero').addEventListener('click', () => {
+  Object.assign(offset, state);
+  applyReading(state.roll, state.pitch, state.yaw);
+  samples--;
+});
+
+let demoOn = false, demoTimer = null;
+function startDemo() {
+  demoOn = true;
+  el('demo').textContent = 'Stop demo';
+  setStatus('warn', 'Demo mode · synthetic data at 40 Hz');
+  const t0 = performance.now();
+  demoTimer = setInterval(() => {
+    const t = (performance.now() - t0) / 1000;
+    handleLine(`${(28 * Math.sin(t * 0.9)).toFixed(3)}/${(18 * Math.sin(t * 0.6 + 1)).toFixed(3)}/${wrap(25 * t).toFixed(3)}`);
+  }, 25);
+}
+function stopDemo() {
+  if (!demoOn) return;
+  demoOn = false;
+  clearInterval(demoTimer);
+  el('demo').textContent = 'Demo';
+  if (!port) setStatus('', 'Not connected.');
+}
+el('demo').addEventListener('click', () => {
+  if (demoOn) return stopDemo();
+  if (port) disconnect();
+  startDemo();
+});
+
+// ===========================================================================
+// Camera framing: fit the active view, re-fit on resize unless the user has orbited
+// ===========================================================================
+function homeDistance() {
+  const vfov = camera.fov * DEG;
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+  return (view.span / 2) / Math.tan(Math.min(hfov, vfov * 1.25) / 2);
+}
+function resetView() {
+  camera.position.copy(view.homeDir).normalize().multiplyScalar(homeDistance());
+  controls.target.set(0, 0, 0);
+  controls.update();
+  userMovedCamera = false;
+}
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  view.resize(w, h);
+  if (!userMovedCamera) resetView();
+}
+addEventListener('resize', resize);
+canvas.addEventListener('dblclick', resetView);
+
+// Keyboard
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (menuOpen) {
+    if (k === '1') { activate('drone'); closeMenu(); }
+    if (k === '2') { activate('cube'); closeMenu(); }
+    if (k === '3') { activate('breadboard'); closeMenu(); }
+    if (k === 'escape') closeMenu();
+    return;
+  }
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  if (k === 'v') openMenu();
+  if (k === 'z') el('zero').click();
+  if (k === 'r') resetView();
+  view.onKey(k);
+});
+
+// ===========================================================================
+// Start: drone renders behind the blurred start menu until a view is picked
+// ===========================================================================
+activate('drone');
+openMenu();
+
+const clock = new THREE.Clock();
+let t = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  t += dt;
+  view.update(dt, t, performance.now() - lastSampleT < 600);
+  view.object.quaternion.slerp(targetQ, SMOOTHING);
+  controls.update();
+  view.render();
+});
+</script>
+</body>
+</html>

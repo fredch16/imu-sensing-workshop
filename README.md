@@ -1,6 +1,6 @@
 # ESP32 + MPU6050 Orientation Workshop
 
-This workshop builds a register-level orientation tracker one idea at a time. An ESP32 reads an MPU6050, estimates roll and pitch with a complementary filter, integrates gyro-only yaw, and sends the result to a Processing 3D visualizer.
+This workshop builds a register-level orientation tracker one idea at a time. An ESP32 reads an MPU6050, estimates roll and pitch with a complementary filter, integrates gyro-only yaw, and sends the result to a browser-based 3D visualizer.
 
 ## Hardware and wiring
 
@@ -52,19 +52,33 @@ Start with the mission in `00_starter/API.md`. Make your own attempt using only 
 
 Yaw has no absolute correction: the MPU6050 has no magnetometer, so yaw is integrated from gyro Z and will drift over time. Accelerometer roll/pitch can also be disturbed by strong linear acceleration.
 
-## Processing visualizer
+## Visualizer
 
-1. Install Processing 4 and open `visualizer/visualizer.pde`.
-2. Close Arduino Serial Monitor; only one application can normally own the serial port.
-3. Run once to see the available ports in the Processing console.
-4. If more than one port is listed, set `PORT_HINT` near the top of the sketch to a unique part of the ESP32 port name and run again.
-5. Upload `06_final_serial` or `final`, then run the visualizer.
+`visualizer/index.html` is a single page using Three.js (from a CDN) and the Web Serial API. It needs **desktop Chrome or Edge** and an internet connection the first time it loads.
 
-The receiver accepts exactly three finite numbers separated by `/` and terminated by a newline. Startup, error, partial, and malformed lines are ignored safely.
+1. Upload `06_final_serial` or `final`.
+2. Close Arduino Serial Monitor; only one application can own the serial port.
+3. Serve the page locally from the repo root:
+   ```bash
+   python3 -m http.server 8000 -d visualizer
+   ```
+   then open <http://localhost:8000>. (Double-clicking `index.html` usually works too.)
+4. Click **Connect** and pick the ESP32's port (often `CP210x`, `CH340` or `usbserial`).
+
+A start menu lets you pick a view (`1`/`2`/`3`); **Views** or `V` brings it back at any time.
+
+- **Drone**: a quadcopter whose nose points away from you, like the board in your hand. Orange props and cyan lights mark the front, grey props and red lights the back. The props spin up while data is arriving and wind down when it stops. `A` toggles the sensor axes.
+- **Cube**: a plain cube with the sensor's X (red), Y (green) and Z (blue) axes drawn as solid arrows, the fixed world frame (X₀ Y₀ Z₀) as dashed lines, and the live rotation matrix R = Rz(yaw)·Ry(pitch)·Rx(roll). Each column of R is one of the cube's axes in world coordinates. Roll, pitch and yaw are right-handed rotations about X, Y and Z.
+- **Breadboard**: the workshop build itself: the ESP32 DevKit and GY-521 on a half-size breadboard with the four jumpers, the sensor axes drawn on the MPU6050 (`A` toggles them), and power LEDs that light while data is streaming. Hold your board with the USB end pointing away from you and it matches the screen.
+
+**Zero** (or `Z`) takes the current pose as level and resets yaw drift. **Demo** animates the model without hardware. Drag to orbit the camera; double-click (or `R`) resets the view.
+
+The receiver accepts exactly three finite numbers separated by `/` and terminated by a newline. Startup, error, partial, and malformed lines never move the model; the latest one is shown in the status bar.
 
 ## Troubleshooting
 
 - **Setup/read failed:** recheck power, common ground, SDA/SCL, and that the module uses address `0x68` (AD0 low).
-- **Upload or Processing cannot open the port:** close the other program using it.
+- **Upload or the visualizer cannot open the port:** close the other program using it (Serial Monitor, another browser tab).
+- **Connect button greyed out:** the browser has no Web Serial; use desktop Chrome or Edge.
 - **Angles move backward or around another axis:** check board orientation and adjust the documented axis convention.
 - **Yaw slowly changes while still:** this is expected gyro drift, not an absolute compass heading.
