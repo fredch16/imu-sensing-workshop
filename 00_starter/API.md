@@ -49,8 +49,8 @@ Starts the I2C controller.
 
 | Parameter | This workshop |
 | --- | --- |
-| `sda` | `25` |
-| `scl` | `26` |
+| `sda` | `21` |
+| `scl` | `22` |
 | `frequency` | `100000` Hz |
 
 Returns `true` when initialization succeeds.
