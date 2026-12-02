@@ -28,8 +28,8 @@
 #include <math.h>
 
 // ---------------------------------------------------------------- wiring
-const int SDA_PIN = 21;
-const int SCL_PIN = 22;
+const int SDA_PIN = 25;
+const int SCL_PIN = 26;
 const uint32_t I2C_HZ = 400000;              // MPU6050 fast-mode maximum
 const uint8_t MPU_ADDRESS = 0x68;            // AD0 low
 
@@ -354,7 +354,7 @@ void setup() {
 
   Serial.println("# 07 quaternion: MPU6050 at 1 kHz via FIFO, +-2000 dps, +-4 g, DLPF 42 Hz, I2C 400 kHz");
   while (!startSensor()) {
-    Serial.println("# Setup failed: check VCC, GND, SDA (GPIO 21) and SCL (GPIO 22). Retrying...");
+    Serial.println("# Setup failed: check VCC, GND, SDA (GPIO 25) and SCL (GPIO 26). Retrying...");
     delay(2000);
   }
   Serial.println("# Streaming roll/pitch/yaw at 100 Hz");
