@@ -4,27 +4,36 @@ This workshop builds a register-level orientation tracker one idea at a time. An
 
 ## Hardware and wiring
 
-- ESP32 Dev Module
-- MPU6050 breakout board
+- Elegoo ESP32 development board (CP2102 USB chip, USB-C) or any ESP32 Dev Module
+- MPU6050 breakout board (GY-521)
 - Four jumper wires
+- A USB-C **data** cable (some cables only charge)
 
 ```text
 MPU6050    ESP32
 VCC   ->   3V3
 GND   ->   GND
-SDA   ->   GPIO 25
-SCL   ->   GPIO 26
+SDA   ->   GPIO 21
+SCL   ->   GPIO 22
 ```
 
 The sketches use MPU6050 address `0x68`, I2C at 100 kHz, accelerometer range +/-2 g, gyro range +/-250 degrees/second, and serial at 115200 baud. Some breakout boards accept 5 V, but this workshop deliberately uses the ESP32's 3.3 V supply.
 
-## Arduino IDE setup
+## Setup
 
-1. Install Arduino IDE 2.x.
-2. In Boards Manager, install **esp32 by Espressif Systems**.
-3. Open the `.ino` inside the checkpoint folder you need.
-4. Select **ESP32 Dev Module**, select its serial port, then upload.
-5. When using Serial Monitor, set it to **115200 baud**.
+1. Install [VS Code](https://code.visualstudio.com/), then the **PlatformIO IDE** extension (Extensions panel, search "PlatformIO").
+2. Download this repository as a ZIP (**Code → Download ZIP**) and unzip it.
+3. In VS Code, **File → Open Folder…** and pick the unzipped folder: the one that contains `platformio.ini`. Wait for PlatformIO to finish loading.
+4. Plug in the ESP32 and click **Build** (✓ in the bottom status bar), then **Upload** (→). The first build downloads the ESP32 toolchain, so it needs internet and takes a few minutes.
+5. Click **Serial Monitor** (plug icon). You should see `roll/pitch/yaw` lines at 115200 baud.
+
+Build and Upload always use the `final` firmware unless you pick another environment.
+
+### Switching checkpoints
+
+Each checkpoint folder has its own PlatformIO environment with the same name: `00_starter`, `01_raw_accel`, `02_accel_angles`, `03_raw_gyro`, `04_gyro_integration`, `05_complementary_filter`, `06_final_serial`, `07_quaternion` and `final`. Click **env:final** in the bottom status bar, pick the checkpoint, then Build and Upload as usual. Pick `env:final` again to go back.
+
+To work on a level yourself, edit the `.ino` inside that level's folder and upload its environment.
 
 Keep the sensor still and in the intended startup pose during the roughly 1.5-second gyro calibration. That pose becomes zero roll and pitch in the filtered sketches. Axis signs assume the MPU6050 board's printed X/Y/Z axes; reverse a sign in both the matching accelerometer angle and gyro rate if your physical mounting needs a different convention.
 
@@ -55,16 +64,11 @@ Yaw has no absolute correction: the MPU6050 has no magnetometer, so yaw is integ
 
 ## Visualizer
 
-`visualizer/index.html` is a single page using Three.js (from a CDN) and the Web Serial API. It needs **desktop Chrome or Edge** and an internet connection the first time it loads.
+Open the visualizer at **[URL — placeholder]** in **Chrome or Edge** (other browsers have no Web Serial).
 
 1. Upload `06_final_serial`, `07_quaternion` or `final`.
-2. Close Arduino Serial Monitor; only one application can own the serial port.
-3. Serve the page locally from the repo root:
-   ```bash
-   python3 -m http.server 8000 -d visualizer
-   ```
-   then open <http://localhost:8000>. (Double-clicking `index.html` usually works too.)
-4. Click **Connect** and pick the ESP32's port (often `CP210x`, `CH340` or `usbserial`).
+2. Close the PlatformIO Serial Monitor; only one program can use the serial port at a time.
+3. Click **Connect** and pick the ESP32's port (`CP2102`, `CP210x` or `usbserial`).
 
 A start menu lets you pick a view (`1`/`2`/`3`); **Views** or `V` brings it back at any time.
 
@@ -80,6 +84,8 @@ The receiver accepts exactly three finite numbers separated by `/` and terminate
 
 - **Setup/read failed:** recheck power, common ground, SDA/SCL, and that the module uses address `0x68` (AD0 low).
 - **Upload or the visualizer cannot open the port:** close the other program using it (Serial Monitor, another browser tab).
+- **No serial port appears:** try another USB-C cable (charge-only cables have no data lines). On Windows, install the Silicon Labs CP210x driver if the board shows up without a port.
+- **Upload stuck at "Connecting...":** hold the **BOOT** button on the ESP32 until the upload starts.
 - **Connect button greyed out:** the browser has no Web Serial; use desktop Chrome or Edge.
 - **Angles move backward or around another axis:** check board orientation and adjust the documented axis convention.
 - **Yaw slowly changes while still:** this is expected gyro drift, not an absolute compass heading.
